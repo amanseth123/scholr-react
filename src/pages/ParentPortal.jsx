@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import DataTable from '../components/DataTable';
+import GrowthChart from '../components/GrowthChart';
 import MetricCard from '../components/MetricCard';
 import SectionCard from '../components/SectionCard';
+import { FormField, SelectField } from '../components/FormField';
 import StatusBadge from '../components/StatusBadge';
 import { parentApi } from '../lib/api';
 import { formatDate, formatDateTime } from '../lib/format';
@@ -9,7 +11,10 @@ import { formatDate, formatDateTime } from '../lib/format';
 const sections = [
   { id: 'overview', label: 'Overview' },
   { id: 'children', label: 'Children' },
+  { id: 'growth', label: 'Growth' },
   { id: 'notifications', label: 'Notifications' },
+  { id: 'resources', label: 'Resources' },
+  { id: 'fees', label: 'Fees & Payments' },
 ];
 
 export default function ParentPortal({ session }) {
@@ -20,6 +25,20 @@ export default function ParentPortal({ session }) {
   const [profile, setProfile] = useState(null);
   const [children, setChildren] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [downloads, setDownloads] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [selectedChildId, setSelectedChildId] = useState('');
+  const [selectedFeeRecordId, setSelectedFeeRecordId] = useState('');
+  const [childProgress, setChildProgress] = useState(null);
+  const [childFeeRecords, setChildFeeRecords] = useState([]);
+  const [paymentForm, setPaymentForm] = useState({
+    amount: '',
+    paymentMethod: 'PAYPAL',
+    gatewayName: 'PAYPAL',
+    returnUrl: 'https://localhost:3000/payments/paypal/success',
+    cancelUrl: 'https://localhost:3000/payments/paypal/cancel',
+  });
+  const [growthChildId, setGrowthChildId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -29,10 +48,12 @@ export default function ParentPortal({ session }) {
         setLoading(true);
         setError('');
 
-        const [profileResponse, childrenResponse, notificationsResponse] = await Promise.all([
+        const [profileResponse, childrenResponse, notificationsResponse, downloadsResponse, paymentsResponse] = await Promise.all([
           parentApi.getMe(session.token),
           parentApi.getChildren(session.token),
           parentApi.getNotifications(session.token),
+          parentApi.getDownloads(session.token),
+          parentApi.getPayments(session.token),
         ]);
 
         if (!active) {
@@ -40,8 +61,13 @@ export default function ParentPortal({ session }) {
         }
 
         setProfile(profileResponse);
-        setChildren(childrenResponse);
+        setChildren(Array.isArray(childrenResponse) ? childrenResponse : []);
         setNotifications(notificationsResponse);
+        setDownloads(Array.isArray(downloadsResponse) ? downloadsResponse : []);
+        setPayments(Array.isArray(paymentsResponse) ? paymentsResponse : []);
+        const firstChildId = String(childrenResponse?.[0]?.student?.id || '');
+        setSelectedChildId(firstChildId);
+        setGrowthChildId(firstChildId);
       } catch (loadError) {
         if (active) {
           setError(loadError.message);
@@ -66,6 +92,100 @@ export default function ParentPortal({ session }) {
       setNotifications(notificationsResponse);
     } catch (refreshError) {
       setError(refreshError.message);
+    }
+  }
+
+  async function refreshFinancials() {
+    try {
+      const [downloadsResponse, paymentsResponse] = await Promise.all([
+        parentApi.getDownloads(session.token),
+        parentApi.getPayments(session.token),
+      ]);
+      setDownloads(Array.isArray(downloadsResponse) ? downloadsResponse : []);
+      setPayments(Array.isArray(paymentsResponse) ? paymentsResponse : []);
+    } catch (refreshError) {
+      setError(refreshError.message);
+    }
+  }
+
+  async function handleLoadChildDetails() {
+    setError('');
+    setMessage('');
+
+    if (!selectedChildId) {
+      setError('Select a child first.');
+      return;
+    }
+
+    try {
+      const [progressResponse, feeRecordsResponse] = await Promise.all([
+        parentApi.getChildProgress(session.token, Number(selectedChildId)),
+        parentApi.getChildFeeRecords(session.token, Number(selectedChildId)),
+      ]);
+      setChildProgress(progressResponse);
+      const feeRecords = Array.isArray(feeRecordsResponse) ? feeRecordsResponse : [];
+      setChildFeeRecords(feeRecords);
+      const firstUnpaid = feeRecords.find((record) => record.status !== 'PAID') || feeRecords[0];
+      setSelectedFeeRecordId(String(firstUnpaid?.id || ''));
+      const outstanding = feeRecords
+        .filter((record) => record.status !== 'PAID')
+        .reduce((sum, record) => sum + Number(record.amount || 0), 0);
+      setPaymentForm((current) => ({
+        ...current,
+        amount: firstUnpaid ? String(firstUnpaid.amount ?? outstanding) : String(outstanding || ''),
+      }));
+    } catch (childError) {
+      setError(childError.message);
+    }
+  }
+
+  // Keep payment amount in sync with the selected fee record.
+  useEffect(() => {
+    if (!selectedFeeRecordId) return;
+    const record = childFeeRecords.find((item) => String(item.id) === selectedFeeRecordId);
+    if (record) {
+      setPaymentForm((current) => ({ ...current, amount: String(record.amount ?? '') }));
+    }
+  }, [selectedFeeRecordId, childFeeRecords]);
+
+  const unpaidFeeRecords = useMemo(
+    () => childFeeRecords.filter((record) => record.status !== 'PAID'),
+    [childFeeRecords],
+  );
+  const outstandingAmount = useMemo(
+    () => unpaidFeeRecords.reduce((sum, record) => sum + Number(record.amount || 0), 0),
+    [unpaidFeeRecords],
+  );
+
+  const growthChild = useMemo(
+    () => children.find((child) => String(child?.student?.id) === growthChildId),
+    [children, growthChildId],
+  );
+
+  async function handleInitiatePayment(event) {
+    event.preventDefault();
+    setError('');
+    setMessage('');
+
+    if (!selectedChildId || !selectedFeeRecordId) {
+      setError('Select child and fee record before initiating payment.');
+      return;
+    }
+
+    try {
+      const response = await parentApi.initiateChildPayment(
+        session.token,
+        Number(selectedChildId),
+        Number(selectedFeeRecordId),
+        {
+          ...paymentForm,
+          amount: Number(paymentForm.amount),
+        },
+      );
+      setMessage(response?.approvalUrl ? `Payment initiated. Approval URL: ${response.approvalUrl}` : 'Payment initiated.');
+      await refreshFinancials();
+    } catch (paymentError) {
+      setError(paymentError.message);
     }
   }
 
@@ -128,6 +248,17 @@ export default function ParentPortal({ session }) {
               value={profile?.parent?.phoneNumber || 'Not set'}
               helper="Contact number stored in the backend."
             />
+            <MetricCard label="Downloads" value={downloads.length} helper="Resources available for parents." />
+            <MetricCard label="Payments" value={payments.length} helper="Payment transactions linked to this parent account." />
+            <MetricCard
+              label="Outstanding fees"
+              value={outstandingAmount > 0 ? `₹${outstandingAmount.toLocaleString()}` : '—'}
+              helper={
+                outstandingAmount > 0
+                  ? `${unpaidFeeRecords.length} unpaid record(s) for the selected child.`
+                  : 'Load a child in Fees tab to see outstanding balance.'
+              }
+            />
           </div>
 
           <SectionCard title="Parent profile" description="Maps to GET /api/parent/me.">
@@ -156,59 +287,67 @@ export default function ParentPortal({ session }) {
       {activeSection === 'children' ? (
         <div className="stack-lg">
           {children.length ? (
-            children.map((child) => (
-              <SectionCard
-                key={child.student.id}
-                title={child.student.name}
-                description={`${child.student.gradeLevel} • ${child.student.email}`}
-              >
-                <div className="stack-md">
-                  <div className="chip-row">
-                    {child.teachers.length ? (
-                      child.teachers.map((teacher) => (
-                        <span className="chip" key={teacher.id}>
-                          {teacher.name} • {teacher.subject}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="empty-inline">No teachers assigned yet.</span>
-                    )}
-                  </div>
+            children.map((child, index) => {
+              const student = child?.student || {};
+              const teachersList = Array.isArray(child?.teachers) ? child.teachers : [];
+              const attendanceList = Array.isArray(child?.attendance) ? child.attendance : [];
+              const examsList = Array.isArray(child?.exams) ? child.exams : [];
+              const marksList = Array.isArray(child?.marks) ? child.marks : [];
+              const key = student.id ?? `child-${index}`;
+              return (
+                <SectionCard
+                  key={key}
+                  title={student.name || 'Unnamed student'}
+                  description={`${student.gradeLevel || 'Grade not set'} • ${student.email || 'No email'}`}
+                >
+                  <div className="stack-md">
+                    <div className="chip-row">
+                      {teachersList.length ? (
+                        teachersList.map((teacher, teacherIndex) => (
+                          <span className="chip" key={teacher?.id ?? `teacher-${teacherIndex}`}>
+                            {teacher?.name || 'Unnamed'} • {teacher?.subject || 'Subject N/A'}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="empty-inline">No teachers assigned yet.</span>
+                      )}
+                    </div>
 
-                  <div className="split-grid">
+                    <div className="split-grid">
+                      <DataTable
+                        columns={[
+                          { key: 'attendanceDate', label: 'Date', render: (entry) => formatDate(entry.attendanceDate) },
+                          { key: 'status', label: 'Status', render: (entry) => <StatusBadge value={entry.status} tone={entry.status === 'PRESENT' ? 'success' : 'warn'} /> },
+                        ]}
+                        rows={attendanceList}
+                        emptyMessage="No attendance records."
+                      />
+
+                      <DataTable
+                        columns={[
+                          { key: 'title', label: 'Exam' },
+                          { key: 'subject', label: 'Subject' },
+                          { key: 'examDate', label: 'Exam date', render: (exam) => formatDate(exam.examDate) },
+                        ]}
+                        rows={examsList}
+                        emptyMessage="No exams found."
+                      />
+                    </div>
+
                     <DataTable
                       columns={[
-                        { key: 'attendanceDate', label: 'Date', render: (entry) => formatDate(entry.attendanceDate) },
-                        { key: 'status', label: 'Status', render: (entry) => <StatusBadge value={entry.status} tone={entry.status === 'PRESENT' ? 'success' : 'warn'} /> },
+                        { key: 'examTitle', label: 'Exam' },
+                        { key: 'teacherName', label: 'Teacher' },
+                        { key: 'score', label: 'Score' },
+                        { key: 'remarks', label: 'Remarks' },
                       ]}
-                      rows={child.attendance}
-                      emptyMessage="No attendance records."
-                    />
-
-                    <DataTable
-                      columns={[
-                        { key: 'title', label: 'Exam' },
-                        { key: 'subject', label: 'Subject' },
-                        { key: 'examDate', label: 'Exam date', render: (exam) => formatDate(exam.examDate) },
-                      ]}
-                      rows={child.exams}
-                      emptyMessage="No exams found."
+                      rows={marksList}
+                      emptyMessage="No marks recorded."
                     />
                   </div>
-
-                  <DataTable
-                    columns={[
-                      { key: 'examTitle', label: 'Exam' },
-                      { key: 'teacherName', label: 'Teacher' },
-                      { key: 'score', label: 'Score' },
-                      { key: 'remarks', label: 'Remarks' },
-                    ]}
-                    rows={child.marks}
-                    emptyMessage="No marks recorded."
-                  />
-                </div>
-              </SectionCard>
-            ))
+                </SectionCard>
+              );
+            })
           ) : (
             <SectionCard title="Children" description="Maps to GET /api/parent/me/children.">
               <div className="empty-state">No children are linked to this parent account yet.</div>
@@ -244,6 +383,216 @@ export default function ParentPortal({ session }) {
             }
           />
         </SectionCard>
+      ) : null}
+
+      {activeSection === 'resources' ? (
+        <SectionCard title="Download center" description="Maps to GET /api/parent/me/downloads.">
+          <DataTable
+            columns={[
+              { key: 'title', label: 'Title' },
+              { key: 'category', label: 'Category' },
+              { key: 'subjectName', label: 'Subject' },
+              { key: 'fileName', label: 'File' },
+            ]}
+            rows={downloads}
+            emptyMessage="No resources available."
+            renderActions={(resource) =>
+              resource.fileUrl ? (
+                <a
+                  className="button button--soft"
+                  href={resource.fileUrl}
+                  download={resource.fileName || true}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Download
+                </a>
+              ) : (
+                <span className="empty-inline">No file URL</span>
+              )
+            }
+          />
+        </SectionCard>
+      ) : null}
+
+      {activeSection === 'growth' ? (
+        <div className="stack-lg">
+          <SectionCard
+            title="Child growth insights"
+            description="Visualize exam performance as a line graph or histogram across the selected date range."
+          >
+            <div className="form-stack">
+              <SelectField
+                label="Child"
+                name="growthChildId"
+                value={growthChildId}
+                onChange={(event) => setGrowthChildId(event.target.value)}
+                options={[
+                  { value: '', label: 'Select child' },
+                  ...children.map((item, idx) => ({
+                    value: String(item?.student?.id ?? `child-${idx}`),
+                    label: `${item?.student?.name || 'Unnamed'} • ${item?.student?.gradeLevel || 'N/A'}`,
+                  })),
+                ]}
+              />
+            </div>
+            {growthChild ? (
+              <GrowthChart
+                marks={growthChild.marks || []}
+                title={`${growthChild?.student?.name || 'Child'} • exam performance`}
+                metric="percentage"
+              />
+            ) : (
+              <div className="empty-state">Select a child to view their growth chart.</div>
+            )}
+          </SectionCard>
+        </div>
+      ) : null}
+
+      {activeSection === 'fees' ? (
+        <div className="stack-lg">
+          <SectionCard title="Child progress and fees" description="Maps to GET /api/parent/me/children/{studentId}/progress and /fees.">
+            <div className="form-stack">
+              <SelectField
+                label="Child"
+                name="selectedChildId"
+                value={selectedChildId}
+                onChange={(event) => setSelectedChildId(event.target.value)}
+                options={[
+                  { value: '', label: 'Select child' },
+                  ...children.map((item, idx) => ({
+                    value: String(item?.student?.id ?? `child-${idx}`),
+                    label: `${item?.student?.name || 'Unnamed'} • ${item?.student?.gradeLevel || 'N/A'}`,
+                  })),
+                ]}
+              />
+              <button type="button" className="button button--primary" onClick={handleLoadChildDetails}>
+                Load child details
+              </button>
+            </div>
+
+            {childProgress ? (
+              <div className="detail-grid" style={{ marginTop: '1rem' }}>
+                <div><span className="detail-grid__label">Overall percentage</span><strong>{childProgress.overallPercentage ?? childProgress.percentage ?? 'Not available'}</strong></div>
+                <div><span className="detail-grid__label">Attendance rate</span><strong>{childProgress.attendanceRate ?? 'Not available'}</strong></div>
+                <div><span className="detail-grid__label">Academic year</span><strong>{childProgress.academicYear ?? childProgress.year ?? 'Not available'}</strong></div>
+                <div><span className="detail-grid__label">Remarks</span><strong>{childProgress.remarks || 'No remarks'}</strong></div>
+              </div>
+            ) : null}
+
+            <div style={{ marginTop: '1rem' }}>
+              {childFeeRecords.length ? (
+                <div
+                  className="section-card"
+                  style={{
+                    background: '#f8fafc',
+                    padding: '1rem',
+                    borderRadius: 8,
+                    marginBottom: '1rem',
+                  }}
+                >
+                  <strong>Outstanding breakdown:</strong>
+                  {unpaidFeeRecords.length ? (
+                    <ul style={{ margin: '0.5rem 0 0.75rem 1.25rem' }}>
+                      {unpaidFeeRecords.map((record) => (
+                        <li key={record.id}>
+                          {record.title} • {record.termName || 'Term'} • ₹
+                          {Number(record.amount || 0).toLocaleString()} • due{' '}
+                          {formatDate(record.dueDate)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p style={{ margin: '0.25rem 0 0' }}>All fees cleared for this child. 🎉</p>
+                  )}
+                  <strong>
+                    Total outstanding: ₹{outstandingAmount.toLocaleString()}
+                  </strong>
+                </div>
+              ) : null}
+              <DataTable
+                columns={[
+                  { key: 'title', label: 'Title' },
+                  { key: 'termName', label: 'Term' },
+                  { key: 'amount', label: 'Amount' },
+                  { key: 'dueDate', label: 'Due date', render: (record) => formatDate(record.dueDate) },
+                  { key: 'status', label: 'Status', render: (record) => <StatusBadge value={record.status || 'PENDING'} tone={record.status === 'PAID' ? 'success' : 'warn'} /> },
+                ]}
+                rows={childFeeRecords}
+                emptyMessage="No fee records found for selected child."
+              />
+            </div>
+          </SectionCard>
+
+          <SectionCard title="Initiate fee payment" description="Maps to POST /api/parent/me/children/{studentId}/fees/{feeRecordId}/payments/initiate.">
+            <form className="form-stack" onSubmit={handleInitiatePayment}>
+              <div className="form-grid">
+                <SelectField
+                  label="Fee record"
+                  name="selectedFeeRecordId"
+                  value={selectedFeeRecordId}
+                  onChange={(event) => setSelectedFeeRecordId(event.target.value)}
+                  options={[
+                    { value: '', label: 'Select fee record' },
+                    ...childFeeRecords.map((record) => ({
+                      value: String(record.id),
+                      label: `${record.title} • ${record.amount}`,
+                    })),
+                  ]}
+                />
+                <FormField
+                  label="Amount"
+                  name="amount"
+                  type="number"
+                  value={paymentForm.amount}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      amount: event.target.value,
+                    }))
+                  }
+                  required
+                />
+                <FormField
+                  label="Return URL"
+                  name="returnUrl"
+                  value={paymentForm.returnUrl}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      returnUrl: event.target.value,
+                    }))
+                  }
+                />
+                <FormField
+                  label="Cancel URL"
+                  name="cancelUrl"
+                  value={paymentForm.cancelUrl}
+                  onChange={(event) =>
+                    setPaymentForm((current) => ({
+                      ...current,
+                      cancelUrl: event.target.value,
+                    }))
+                  }
+                />
+              </div>
+              <button type="submit" className="button button--primary">Initiate payment</button>
+            </form>
+          </SectionCard>
+
+          <SectionCard title="Payment history" description="Maps to GET /api/parent/me/payments.">
+            <DataTable
+              columns={[
+                { key: 'gatewayName', label: 'Gateway' },
+                { key: 'amount', label: 'Amount' },
+                { key: 'status', label: 'Status', render: (payment) => <StatusBadge value={payment.status || 'PENDING'} tone={payment.status === 'SUCCESS' ? 'success' : 'warn'} /> },
+                { key: 'createdAt', label: 'Created', render: (payment) => formatDateTime(payment.createdAt) },
+              ]}
+              rows={payments}
+              emptyMessage="No payments found."
+            />
+          </SectionCard>
+        </div>
       ) : null}
     </div>
   );

@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react';
 import DataTable from '../components/DataTable';
+import GrowthChart from '../components/GrowthChart';
 import MetricCard from '../components/MetricCard';
 import SectionCard from '../components/SectionCard';
 import StatusBadge from '../components/StatusBadge';
 import { studentApi } from '../lib/api';
-import { formatDate, percentage } from '../lib/format';
+import { formatDate, formatDateTime, percentage } from '../lib/format';
 
 const sections = [
   { id: 'overview', label: 'Overview' },
   { id: 'profile', label: 'Profile' },
   { id: 'attendance', label: 'Attendance' },
+  { id: 'timetable', label: 'Timetable' },
   { id: 'exams', label: 'Exams' },
   { id: 'marks', label: 'Marks' },
+  { id: 'progress', label: 'Progress' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'downloads', label: 'Downloads' },
 ];
 
 export default function StudentPortal({ session }) {
@@ -23,6 +28,50 @@ export default function StudentPortal({ session }) {
   const [attendance, setAttendance] = useState([]);
   const [exams, setExams] = useState([]);
   const [marks, setMarks] = useState([]);
+  const [progress, setProgress] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [downloads, setDownloads] = useState([]);
+  const [timetableToday, setTimetableToday] = useState([]);
+  const [timetableWeek, setTimetableWeek] = useState([]);
+  const [upcomingClass, setUpcomingClass] = useState(null);
+  const [photoDataUrl, setPhotoDataUrl] = useState('');
+
+  const photoStorageKey = `scholr-student-photo:${session?.userId || session?.username || 'me'}`;
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(photoStorageKey);
+      if (saved) setPhotoDataUrl(saved);
+    } catch {
+      /* ignore */
+    }
+  }, [photoStorageKey]);
+
+  function handlePhotoPick(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setPhotoDataUrl(reader.result);
+        try {
+          localStorage.setItem(photoStorageKey, reader.result);
+        } catch {
+          /* storage may be full */
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handlePhotoClear() {
+    setPhotoDataUrl('');
+    try {
+      localStorage.removeItem(photoStorageKey);
+    } catch {
+      /* ignore */
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -32,13 +81,19 @@ export default function StudentPortal({ session }) {
         setLoading(true);
         setError('');
 
-        const [profileResponse, dashboardResponse, attendanceResponse, examsResponse, marksResponse] =
+        const [profileResponse, dashboardResponse, attendanceResponse, examsResponse, marksResponse, progressResponse, notificationsResponse, downloadsResponse, todayTimetableResponse, weekTimetableResponse, upcomingClassResponse] =
           await Promise.all([
             studentApi.getMe(session.token),
             studentApi.getDashboard(session.token),
             studentApi.getAttendance(session.token),
             studentApi.getExams(session.token),
             studentApi.getMarks(session.token),
+            studentApi.getProgress(session.token),
+            studentApi.getNotifications(session.token),
+            studentApi.getDownloads(session.token),
+            studentApi.getTodayTimetable(session.token).catch(() => []),
+            studentApi.getWeekTimetable(session.token).catch(() => []),
+            studentApi.getUpcomingClass(session.token).catch(() => null),
           ]);
 
         if (!active) {
@@ -50,6 +105,12 @@ export default function StudentPortal({ session }) {
         setAttendance(attendanceResponse);
         setExams(examsResponse);
         setMarks(marksResponse);
+        setProgress(progressResponse);
+        setNotifications(Array.isArray(notificationsResponse) ? notificationsResponse : []);
+        setDownloads(Array.isArray(downloadsResponse) ? downloadsResponse : []);
+        setTimetableToday(Array.isArray(todayTimetableResponse) ? todayTimetableResponse : []);
+        setTimetableWeek(Array.isArray(weekTimetableResponse) ? weekTimetableResponse : []);
+        setUpcomingClass(upcomingClassResponse || null);
       } catch (loadError) {
         if (active) {
           setError(loadError.message);
@@ -74,6 +135,18 @@ export default function StudentPortal({ session }) {
 
   const presentCount = attendance.filter((entry) => entry.status === 'PRESENT').length;
   const attendanceRate = percentage(presentCount, attendance.length);
+  const unreadCount = notifications.filter((notification) => !notification.readFlag).length;
+
+  async function handleMarkRead(notificationId) {
+    setError('');
+    try {
+      await studentApi.markNotificationRead(session.token, notificationId);
+      const notificationsResponse = await studentApi.getNotifications(session.token);
+      setNotifications(Array.isArray(notificationsResponse) ? notificationsResponse : []);
+    } catch (markError) {
+      setError(markError.message);
+    }
+  }
 
   return (
     <div className="portal-page">
@@ -126,6 +199,22 @@ export default function StudentPortal({ session }) {
               value={profile?.teachers?.length || 0}
               helper="Teachers linked to your student profile."
             />
+            <MetricCard label="Unread notifications" value={unreadCount} helper="New alerts and messages to review." />
+            <MetricCard label="Downloads" value={downloads.length} helper="Resources shared for students." />
+            <MetricCard
+              label="Next class"
+              value={
+                upcomingClass?.subjectName ||
+                upcomingClass?.subject ||
+                upcomingClass?.periodLabel ||
+                'No upcoming class'
+              }
+              helper={
+                upcomingClass
+                  ? `${upcomingClass.dayOfWeek || ''}${upcomingClass.startTime ? ' • ' + upcomingClass.startTime : ''}${upcomingClass.classroomNumber ? ' • Room ' + upcomingClass.classroomNumber : ''}`.trim() || 'Scheduled class'
+                  : 'Timetable has no further slots today.'
+              }
+            />
           </div>
 
           <SectionCard title="Dashboard summary" description="Maps to GET /api/student/me/dashboard.">
@@ -153,22 +242,80 @@ export default function StudentPortal({ session }) {
 
       {activeSection === 'profile' ? (
         <SectionCard title="Student profile" description="Maps to GET /api/student/me.">
-          <div className="detail-grid">
-            <div>
-              <span className="detail-grid__label">Name</span>
-              <strong>{profile?.student?.name}</strong>
+          <div className="stack-md">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1.25rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div
+                aria-label="Profile photo preview"
+                style={{
+                  width: 96,
+                  height: 96,
+                  borderRadius: '50%',
+                  background: '#f1f5f9',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontWeight: 600,
+                  fontSize: '1.75rem',
+                  color: '#64748b',
+                  border: '1px solid #e2e8f0',
+                }}
+              >
+                {photoDataUrl ? (
+                  <img
+                    src={photoDataUrl}
+                    alt="Student profile"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                ) : (
+                  (profile?.student?.name || '?').slice(0, 1).toUpperCase()
+                )}
+              </div>
+              <div className="stack-md" style={{ flex: 1, minWidth: 220 }}>
+                <label className="field">
+                  <span className="field__label">Upload profile photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoPick}
+                    className="field__input"
+                  />
+                  <span className="field__help">
+                    Photo is stored locally in your browser (no backend avatar endpoint yet).
+                  </span>
+                </label>
+                {photoDataUrl ? (
+                  <button type="button" className="button button--soft" onClick={handlePhotoClear}>
+                    Remove photo
+                  </button>
+                ) : null}
+              </div>
             </div>
-            <div>
-              <span className="detail-grid__label">Email</span>
-              <strong>{profile?.student?.email}</strong>
-            </div>
-            <div>
-              <span className="detail-grid__label">Grade level</span>
-              <strong>{profile?.student?.gradeLevel}</strong>
-            </div>
-            <div>
-              <span className="detail-grid__label">Teachers</span>
-              <strong>{profile?.teachers?.map((teacher) => `${teacher.name} (${teacher.subject})`).join(', ') || 'Not assigned yet'}</strong>
+
+            <div className="detail-grid">
+              <div>
+                <span className="detail-grid__label">Name</span>
+                <strong>{profile?.student?.name}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Email</span>
+                <strong>{profile?.student?.email}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Grade level</span>
+                <strong>{profile?.student?.gradeLevel}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Teachers</span>
+                <strong>{profile?.teachers?.map((teacher) => `${teacher.name} (${teacher.subject})`).join(', ') || 'Not assigned yet'}</strong>
+              </div>
             </div>
           </div>
         </SectionCard>
@@ -190,6 +337,87 @@ export default function StudentPortal({ session }) {
             emptyMessage="No attendance records available."
           />
         </SectionCard>
+      ) : null}
+
+      {activeSection === 'timetable' ? (
+        <div className="stack-lg">
+          <SectionCard
+            title="Upcoming class"
+            description="Maps to GET /api/student/me/timetable/upcoming."
+          >
+            {upcomingClass ? (
+              <div className="detail-grid">
+                <div>
+                  <span className="detail-grid__label">Subject</span>
+                  <strong>{upcomingClass.subjectName || upcomingClass.subject || '—'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Day</span>
+                  <strong>{upcomingClass.dayOfWeek || '—'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Period</span>
+                  <strong>{upcomingClass.periodLabel || '—'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Starts</span>
+                  <strong>{upcomingClass.startTime || '—'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Ends</span>
+                  <strong>{upcomingClass.endTime || '—'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Classroom</span>
+                  <strong>{upcomingClass.classroomNumber || '—'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Teacher</span>
+                  <strong>{upcomingClass.teacherName || '—'}</strong>
+                </div>
+              </div>
+            ) : (
+              <div className="empty-state">No upcoming class is scheduled.</div>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="Today's timetable"
+            description="Maps to GET /api/student/me/timetable/today."
+          >
+            <DataTable
+              columns={[
+                { key: 'periodLabel', label: 'Period' },
+                { key: 'subjectName', label: 'Subject', render: (row) => row.subjectName || row.subject || '—' },
+                { key: 'teacherName', label: 'Teacher' },
+                { key: 'startTime', label: 'Start' },
+                { key: 'endTime', label: 'End' },
+                { key: 'classroomNumber', label: 'Room' },
+              ]}
+              rows={timetableToday}
+              emptyMessage="No classes scheduled today."
+            />
+          </SectionCard>
+
+          <SectionCard
+            title="Weekly timetable"
+            description="Maps to GET /api/student/me/timetable/week."
+          >
+            <DataTable
+              columns={[
+                { key: 'dayOfWeek', label: 'Day' },
+                { key: 'periodLabel', label: 'Period' },
+                { key: 'subjectName', label: 'Subject', render: (row) => row.subjectName || row.subject || '—' },
+                { key: 'teacherName', label: 'Teacher' },
+                { key: 'startTime', label: 'Start' },
+                { key: 'endTime', label: 'End' },
+                { key: 'classroomNumber', label: 'Room' },
+              ]}
+              rows={timetableWeek}
+              emptyMessage="No weekly timetable available."
+            />
+          </SectionCard>
+        </div>
       ) : null}
 
       {activeSection === 'exams' ? (
@@ -219,6 +447,100 @@ export default function StudentPortal({ session }) {
             ]}
             rows={marks}
             emptyMessage="No marks have been recorded yet."
+          />
+        </SectionCard>
+      ) : null}
+
+      {activeSection === 'progress' ? (
+        <div className="stack-lg">
+          <SectionCard title="Progress report" description="Maps to GET /api/student/me/progress.">
+            {progress ? (
+              <div className="detail-grid">
+                <div>
+                  <span className="detail-grid__label">Academic year</span>
+                  <strong>{progress.academicYear || progress.year || 'Not available'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Overall percentage</span>
+                  <strong>{progress.overallPercentage ?? progress.percentage ?? 'Not available'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Attendance rate</span>
+                  <strong>{progress.attendanceRate ?? `${attendanceRate}%`}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Teacher remarks</span>
+                  <strong>{progress.remarks || 'No remarks yet'}</strong>
+                </div>
+              </div>
+            ) : (
+              <div className="empty-state">No progress report data available yet.</div>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="Academic growth"
+            description="Choose graph or histogram and a time range to review your exam performance."
+          >
+            <GrowthChart marks={marks} title="Overall growth" metric="percentage" />
+          </SectionCard>
+        </div>
+      ) : null}
+
+      {activeSection === 'notifications' ? (
+        <SectionCard title="Notifications" description="Maps to GET and PATCH /api/student/me/notifications.">
+          <DataTable
+            columns={[
+              { key: 'title', label: 'Title' },
+              { key: 'message', label: 'Message' },
+              { key: 'createdAt', label: 'Created', render: (item) => formatDateTime(item.createdAt) },
+              {
+                key: 'readFlag',
+                label: 'Status',
+                render: (item) => <StatusBadge value={item.readFlag ? 'READ' : 'UNREAD'} tone={item.readFlag ? 'neutral' : 'info'} />,
+              },
+            ]}
+            rows={notifications}
+            emptyMessage="No notifications yet."
+            renderActions={(item) =>
+              item.readFlag ? (
+                <span className="empty-inline">Already read</span>
+              ) : (
+                <button type="button" className="button button--soft" onClick={() => handleMarkRead(item.id)}>
+                  Mark read
+                </button>
+              )
+            }
+          />
+        </SectionCard>
+      ) : null}
+
+      {activeSection === 'downloads' ? (
+        <SectionCard title="Download center" description="Maps to GET /api/student/me/downloads.">
+          <DataTable
+            columns={[
+              { key: 'title', label: 'Title' },
+              { key: 'category', label: 'Category' },
+              { key: 'subjectName', label: 'Subject' },
+              { key: 'fileName', label: 'File' },
+            ]}
+            rows={downloads}
+            emptyMessage="No downloads available."
+            renderActions={(resource) =>
+              resource.fileUrl ? (
+                <a
+                  className="button button--soft"
+                  href={resource.fileUrl}
+                  download={resource.fileName || true}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Download
+                </a>
+              ) : (
+                <span className="empty-inline">No file URL</span>
+              )
+            }
           />
         </SectionCard>
       ) : null}

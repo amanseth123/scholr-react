@@ -7,9 +7,12 @@ export function FormField({
   type = 'text',
   required = false,
   help,
+  error,
 }) {
+  const describedBy = error ? `${name}-error` : undefined;
+
   return (
-    <label className="field">
+    <label className={error ? 'field field--invalid' : 'field'}>
       <span className="field__label">{label}</span>
       <input
         className="field__input"
@@ -19,8 +22,15 @@ export function FormField({
         onChange={onChange}
         placeholder={placeholder}
         required={required}
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy}
       />
       {help ? <span className="field__help">{help}</span> : null}
+      {error ? (
+        <span id={`${name}-error`} className="field__error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }
@@ -33,9 +43,12 @@ export function TextAreaField({
   placeholder,
   rows = 4,
   help,
+  error,
 }) {
+  const describedBy = error ? `${name}-error` : undefined;
+
   return (
-    <label className="field">
+    <label className={error ? 'field field--invalid' : 'field'}>
       <span className="field__label">{label}</span>
       <textarea
         className="field__input field__input--textarea"
@@ -44,17 +57,34 @@ export function TextAreaField({
         onChange={onChange}
         placeholder={placeholder}
         rows={rows}
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy}
       />
       {help ? <span className="field__help">{help}</span> : null}
+      {error ? (
+        <span id={`${name}-error`} className="field__error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }
 
-export function SelectField({ label, name, value, onChange, options, required = false, help }) {
+export function SelectField({ label, name, value, onChange, options, required = false, help, error }) {
+  const describedBy = error ? `${name}-error` : undefined;
+
   return (
-    <label className="field">
+    <label className={error ? 'field field--invalid' : 'field'}>
       <span className="field__label">{label}</span>
-      <select className="field__input" name={name} value={value} onChange={onChange} required={required}>
+      <select
+        className="field__input"
+        name={name}
+        value={value}
+        onChange={onChange}
+        required={required}
+        aria-invalid={Boolean(error)}
+        aria-describedby={describedBy}
+      >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -62,6 +92,11 @@ export function SelectField({ label, name, value, onChange, options, required = 
         ))}
       </select>
       {help ? <span className="field__help">{help}</span> : null}
+      {error ? (
+        <span id={`${name}-error`} className="field__error" role="alert">
+          {error}
+        </span>
+      ) : null}
     </label>
   );
 }

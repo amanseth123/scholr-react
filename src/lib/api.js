@@ -1,8 +1,19 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api';
 
 async function request(path, options = {}) {
-  const { token, body, headers, ...rest } = options;
-  const response = await fetch(`${API_BASE}${path}`, {
+  const { token, body, headers, query, ...rest } = options;
+  const queryString = query
+    ? `?${new URLSearchParams(
+        Object.entries(query).reduce((acc, [key, value]) => {
+          if (value !== undefined && value !== null && value !== '') {
+            acc[key] = String(value);
+          }
+          return acc;
+        }, {}),
+      ).toString()}`
+    : '';
+
+  const response = await fetch(`${API_BASE}${path}${queryString}`, {
     ...rest,
     headers: {
       'Content-Type': 'application/json',
@@ -107,12 +118,20 @@ export const onboardingApi = {
 
 export const adminApi = {
   getSchool: (token) => request('/admin/school', { token }),
+  getSystemSettings: (token) => request('/admin/system-settings', { token }),
   updateSchool: (token, body) =>
     request('/admin/school', {
       method: 'PUT',
       token,
       body,
     }),
+  updateSystemSettings: (token, body) =>
+    request('/admin/system-settings', {
+      method: 'PUT',
+      token,
+      body,
+    }),
+
   getTeachers: (token) => request('/admin/teachers', { token }),
   createTeacher: (token, body) =>
     request('/admin/teachers', {
@@ -126,6 +145,32 @@ export const adminApi = {
       token,
       body,
     }),
+
+  getClasses: (token) => request('/admin/classes', { token }),
+  createClass: (token, body) =>
+    request('/admin/classes', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  updateClass: (token, classId, body) =>
+    request(`/admin/classes/${classId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+  createBulkClassSections: (token, body) =>
+    request('/admin/classes/bulk', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  getClassTimetable: (token, classId, dayOfWeek) =>
+    request(`/admin/classes/${classId}/timetable`, {
+      token,
+      query: dayOfWeek ? { dayOfWeek } : undefined,
+    }),
+
   getStudents: (token) => request('/admin/students', { token }),
   createStudent: (token, body) =>
     request('/admin/students', {
@@ -165,13 +210,208 @@ export const adminApi = {
       token,
       body,
     }),
-  assignParentToStudent: (token, studentId, parentId) =>
-    request(`/admin/students/${studentId}/parents/${parentId}`, {
+
+  getSubjects: (token) => request('/admin/subjects', { token }),
+  createSubject: (token, body) =>
+    request('/admin/subjects', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  updateSubject: (token, subjectId, body) =>
+    request(`/admin/subjects/${subjectId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+
+  getTeacherAssignments: (token) => request('/admin/teacher-assignments', { token }),
+  createTeacherAssignment: (token, body) =>
+    request('/admin/teacher-assignments', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  createSubjectAssignment: (token, body) =>
+    request('/admin/subject-assignments', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  deleteTeacherAssignment: (token, assignmentId) =>
+    request(`/admin/teacher-assignments/${assignmentId}`, {
+      method: 'DELETE',
+      token,
+    }),
+  autoReconcileTeacherAssignments: (token, body = { dryRun: false }) =>
+    request('/admin/teacher-assignments/auto-reconcile', {
+      method: 'POST',
+      token,
+      body,
+    }),
+
+  getTeacherSubstitutions: (token) => request('/admin/teacher-substitutions', { token }),
+  overrideTeacherSubstitution: (token, substitutionId, body) =>
+    request(`/admin/teacher-substitutions/${substitutionId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+
+  searchStudents: (token, query) =>
+    request('/admin/students/search', {
+      token,
+      query,
+    }),
+  searchExams: (token, query) =>
+    request('/admin/exams/search', {
+      token,
+      query,
+    }),
+  searchStudentExamSchedule: (token, query) =>
+    request('/admin/exams/student-search', {
+      token,
+      query,
+    }),
+
+  createTeacherSchedule: (token, body) =>
+    request('/admin/teacher-schedules', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  createTeacherSchedulesBulk: (token, body) =>
+    request('/admin/teacher-schedules/bulk', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  updateTeacherSchedule: (token, scheduleId, body) =>
+    request(`/admin/teacher-schedules/${scheduleId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+  deleteTeacherSchedule: (token, scheduleId) =>
+    request(`/admin/teacher-schedules/${scheduleId}`, {
+      method: 'DELETE',
+      token,
+    }),
+
+  getTeacherLeaves: (token) => request('/admin/teacher-leaves', { token }),
+  updateTeacherLeaveStatus: (token, leaveRequestId, body) =>
+    request(`/admin/teacher-leaves/${leaveRequestId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+
+  getFeeSummaryReport: (token) => request('/admin/reports/fees/summary', { token }),
+  getStudentFilteredReport: (token, query) =>
+    request('/admin/reports/students/filtered', {
+      token,
+      query,
+    }),
+  getMonthlyAttendanceReport: (token, query) =>
+    request('/admin/reports/attendance/monthly', {
+      token,
+      query,
+    }),
+  getExamMarksReport: (token, examId) => request(`/admin/reports/exams/${examId}/marks`, { token }),
+
+  bulkAssignStudentsToClass: (token, classId, body) =>
+    request(`/admin/classes/${classId}/students/assign`, {
+      method: 'POST',
+      token,
+      body,
+    }),
+  bulkDeassignStudentsFromClass: (token, classId, body) =>
+    request(`/admin/classes/${classId}/students/deassign`, {
+      method: 'POST',
+      token,
+      body,
+    }),
+  bulkAssignStudentsToClassReport: (token, classId, body) =>
+    request(`/admin/classes/${classId}/students/assign/report`, {
+      method: 'POST',
+      token,
+      body,
+    }),
+  bulkDeassignStudentsFromClassReport: (token, classId, body) =>
+    request(`/admin/classes/${classId}/students/deassign/report`, {
+      method: 'POST',
+      token,
+      body,
+    }),
+
+  getDashboardTrends: (token, months) =>
+    request('/admin/dashboard/trends', {
+      token,
+      query: { months },
+    }),
+  getClassWiseSnapshot: (token) => request('/admin/dashboard/class-wise-snapshot', { token }),
+  getDashboardAggregates: (token) => request('/admin/dashboard/aggregates', { token }),
+
+  publishNotice: (token, body) =>
+    request('/admin/notices', {
+      method: 'POST',
+      token,
+      body,
+    }),
+
+  getDownloadCenterResources: (token) => request('/admin/download-center', { token }),
+  createDownloadCenterResource: (token, body) =>
+    request('/admin/download-center', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  updateDownloadCenterResource: (token, resourceId, body) =>
+    request(`/admin/download-center/${resourceId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+  deleteDownloadCenterResource: (token, resourceId) =>
+    request(`/admin/download-center/${resourceId}`, {
+      method: 'DELETE',
+      token,
+    }),
+
+  getAcademicSessions: (token) => request('/admin/academic-sessions', { token }),
+  createAcademicSession: (token, body) =>
+    request('/admin/academic-sessions', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  updateAcademicSession: (token, sessionId, body) =>
+    request(`/admin/academic-sessions/${sessionId}`, {
+      method: 'PUT',
+      token,
+      body,
+    }),
+  activateAcademicSession: (token, sessionId) =>
+    request(`/admin/academic-sessions/${sessionId}/activate`, {
       method: 'POST',
       token,
     }),
-  assignTeacherToStudent: (token, studentId, teacherId) =>
-    request(`/admin/students/${studentId}/teachers/${teacherId}`, {
+
+  getFeeRecords: (token, studentId) =>
+    request('/admin/fees/records', {
+      token,
+      query: studentId ? { studentId } : undefined,
+    }),
+  createFeeRecord: (token, body) =>
+    request('/admin/fees/records', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  getPaymentTransactions: (token) => request('/admin/fees/payments', { token }),
+
+  assignParentToStudent: (token, studentId, parentId) =>
+    request(`/admin/students/${studentId}/parents/${parentId}`, {
       method: 'POST',
       token,
     }),
@@ -179,9 +419,25 @@ export const adminApi = {
 
 export const teacherApi = {
   getMe: (token) => request('/teacher/me', { token }),
-  getStudents: (token) => request('/teacher/students', { token }),
+  getSchedule: (token, dayOfWeek) =>
+    request('/teacher/schedule', {
+      token,
+      query: dayOfWeek ? { dayOfWeek } : undefined,
+    }),
+  getStudents: (token, query) =>
+    request('/teacher/students', {
+      token,
+      query,
+    }),
+  getStudentDetails: (token, studentId) => request(`/teacher/students/${studentId}`, { token }),
   markStudentAttendance: (token, body) =>
     request('/teacher/attendance/students', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  markClassAttendance: (token, body) =>
+    request('/teacher/attendance/classes', {
       method: 'POST',
       token,
       body,
@@ -198,19 +454,65 @@ export const teacherApi = {
       token,
       body,
     }),
+  requestLeave: (token, body) =>
+    request('/teacher/leaves', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  getLeaves: (token) => request('/teacher/leaves', { token }),
+  getNotifications: (token) => request('/teacher/me/notifications', { token }),
+  markNotificationRead: (token, notificationId) =>
+    request(`/teacher/me/notifications/${notificationId}/read`, {
+      method: 'PATCH',
+      token,
+    }),
+  getDownloads: (token) => request('/teacher/me/downloads', { token }),
+  createHomeworkDocument: (token, body) =>
+    request('/teacher/homework-documents', {
+      method: 'POST',
+      token,
+      body,
+    }),
+  deleteHomeworkDocument: (token, resourceId) =>
+    request(`/teacher/homework-documents/${resourceId}`, {
+      method: 'DELETE',
+      token,
+    }),
 };
 
 export const studentApi = {
   getMe: (token) => request('/student/me', { token }),
   getDashboard: (token) => request('/student/me/dashboard', { token }),
+  getProgress: (token) => request('/student/me/progress', { token }),
   getAttendance: (token) => request('/student/me/attendance', { token }),
   getExams: (token) => request('/student/me/exams', { token }),
   getMarks: (token) => request('/student/me/marks', { token }),
+  getNotifications: (token) => request('/student/me/notifications', { token }),
+  markNotificationRead: (token, notificationId) =>
+    request(`/student/me/notifications/${notificationId}/read`, {
+      method: 'PATCH',
+      token,
+    }),
+  getDownloads: (token) => request('/student/me/downloads', { token }),
+  getTodayTimetable: (token) => request('/student/me/timetable/today', { token }),
+  getWeekTimetable: (token) => request('/student/me/timetable/week', { token }),
+  getUpcomingClass: (token) => request('/student/me/timetable/upcoming', { token }),
 };
 
 export const parentApi = {
   getMe: (token) => request('/parent/me', { token }),
   getChildren: (token) => request('/parent/me/children', { token }),
+  getChildProgress: (token, studentId) => request(`/parent/me/children/${studentId}/progress`, { token }),
+  getDownloads: (token) => request('/parent/me/downloads', { token }),
+  getChildFeeRecords: (token, studentId) => request(`/parent/me/children/${studentId}/fees`, { token }),
+  getPayments: (token) => request('/parent/me/payments', { token }),
+  initiateChildPayment: (token, studentId, feeRecordId, body) =>
+    request(`/parent/me/children/${studentId}/fees/${feeRecordId}/payments/initiate`, {
+      method: 'POST',
+      token,
+      body,
+    }),
   getNotifications: (token) => request('/parent/me/notifications', { token }),
   markNotificationRead: (token, notificationId) =>
     request(`/parent/me/notifications/${notificationId}/read`, {
@@ -218,3 +520,10 @@ export const parentApi = {
       token,
     }),
 };
+
+export function apiConsoleRequest() {
+  throw new Error('API Console has been removed.');
+}
+
+
+
