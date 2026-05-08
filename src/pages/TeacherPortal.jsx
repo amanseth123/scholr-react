@@ -5,7 +5,7 @@ import MetricCard from '../components/MetricCard';
 import SectionCard from '../components/SectionCard';
 import StatusBadge from '../components/StatusBadge';
 import { teacherApi } from '../lib/api';
-import { formatDate, formatDateTime } from '../lib/format';
+import { formatClassLabel, formatDate, formatDateTime, formatEnum, formatTime, joinList } from '../lib/format';
 
 const attendanceOptions = [
   { value: 'PRESENT', label: 'Present' },
@@ -75,6 +75,7 @@ export default function TeacherPortal({ session }) {
   const [marksForm, setMarksForm] = useState({
     studentId: '',
     examId: '',
+    examAttended: 'true',
     score: '',
     remarks: '',
   });
@@ -276,7 +277,11 @@ export default function TeacherPortal({ session }) {
         ...marksForm,
         studentId: Number(marksForm.studentId),
         examId: Number(marksForm.examId),
-        score: Number(marksForm.score),
+        examAttended: marksForm.examAttended === 'true',
+        score:
+          marksForm.examAttended === 'true' && marksForm.score !== ''
+            ? Number(marksForm.score)
+            : null,
       });
       setLastMarks(response);
       setMessage('Student marks recorded successfully.');
@@ -510,8 +515,9 @@ export default function TeacherPortal({ session }) {
       {activeSection === 'overview' ? (
         <div className="stack-lg">
           <div className="metric-grid">
-            <MetricCard label="Subject" value={me?.teacher?.subject || 'Not set'} helper="Primary teaching subject." />
+            <MetricCard label="Subjects" value={joinList(me?.teacher?.subjects || [])} helper="Subjects mapped to this teacher profile." />
             <MetricCard label="Assigned students" value={students.length} helper="Students currently linked to you." />
+            <MetricCard label="Assigned classes" value={me?.assignedClasses?.length || 0} helper="Classes the admin has mapped to you." />
             <MetricCard
               label="Attendance records"
               value={me?.attendanceRecords?.length || 0}
@@ -522,6 +528,7 @@ export default function TeacherPortal({ session }) {
               value={me?.attendanceRecords?.[0]?.status || 'No record'}
               helper={me?.attendanceRecords?.[0] ? formatDate(me.attendanceRecords[0].attendanceDate) : 'Mark your first day.'}
             />
+            <MetricCard label="Phone number" value={me?.teacher?.phoneNumber || 'Not set'} helper="Contact number stored in the teacher account." />
             <MetricCard label="Unread alerts" value={unreadNotifications} helper="Teacher notifications pending read state." />
             <MetricCard label="Downloads" value={downloads.length} helper="Resources visible in teacher download center." />
           </div>
@@ -537,12 +544,24 @@ export default function TeacherPortal({ session }) {
                 <strong>{me?.teacher?.email}</strong>
               </div>
               <div>
-                <span className="detail-grid__label">Subject</span>
-                <strong>{me?.teacher?.subject}</strong>
+                <span className="detail-grid__label">Phone number</span>
+                <strong>{me?.teacher?.phoneNumber || 'Not set'}</strong>
               </div>
               <div>
-                <span className="detail-grid__label">Assigned students</span>
-                <strong>{me?.assignedStudents?.length || 0}</strong>
+                <span className="detail-grid__label">Subjects</span>
+                <strong>{joinList(me?.teacher?.subjects || [])}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Max class level</span>
+                <strong>{me?.teacher?.maxClassLevel || 'Not set'}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Assigned classes</span>
+                <strong>{(me?.assignedClasses || []).map((schoolClass) => formatClassLabel(schoolClass)).join(', ') || 'No classes assigned yet'}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Today's live schedule</span>
+                <strong>{me?.todaysSchedule?.length || 0} slot(s)</strong>
               </div>
             </div>
           </SectionCard>
@@ -574,7 +593,10 @@ export default function TeacherPortal({ session }) {
                 onChange={updateForm(setStudentAttendanceForm)}
                 options={[
                   { value: '', label: 'Select student' },
-                  ...students.map((student) => ({ value: String(student.id), label: `${student.name} • ${student.gradeLevel}` })),
+                  ...students.map((student) => ({
+                    value: String(student.id),
+                    label: `${student.name} • ${formatClassLabel(student)}`,
+                  })),
                 ]}
                 required
               />
@@ -662,7 +684,11 @@ export default function TeacherPortal({ session }) {
                   <DataTable
                     columns={[
                       { key: 'name', label: 'Student' },
-                      { key: 'gradeLevel', label: 'Grade' },
+                      {
+                        key: 'className',
+                        label: 'Class',
+                        render: (student) => formatClassLabel(student),
+                      },
                       {
                         key: 'status',
                         label: 'Status',
@@ -739,7 +765,10 @@ export default function TeacherPortal({ session }) {
                 onChange={updateForm(setMarksForm)}
                 options={[
                   { value: '', label: 'Select student' },
-                  ...students.map((student) => ({ value: String(student.id), label: `${student.name} • ${student.gradeLevel}` })),
+                  ...students.map((student) => ({
+                    value: String(student.id),
+                    label: `${student.name} • ${formatClassLabel(student)}`,
+                  })),
                 ]}
                 required
               />
@@ -753,13 +782,30 @@ export default function TeacherPortal({ session }) {
                 required
                 help="The backend does not expose a teacher exam-list API, so this uses direct exam IDs."
               />
+              <SelectField
+                label="Exam attended"
+                name="examAttended"
+                value={marksForm.examAttended}
+                onChange={(event) =>
+                  setMarksForm((current) => ({
+                    ...current,
+                    examAttended: event.target.value,
+                    score: event.target.value === 'true' ? current.score : '',
+                  }))
+                }
+                options={[
+                  { value: 'true', label: 'Yes, student was present' },
+                  { value: 'false', label: 'No, mark as absent' },
+                ]}
+              />
               <FormField
                 label="Score"
                 name="score"
                 type="number"
                 value={marksForm.score}
                 onChange={updateForm(setMarksForm)}
-                required
+                required={marksForm.examAttended === 'true'}
+                help={marksForm.examAttended === 'true' ? undefined : 'Leave score blank when the student was absent.'}
               />
             </div>
             <TextAreaField
@@ -774,15 +820,18 @@ export default function TeacherPortal({ session }) {
             </button>
           </form>
 
-          {lastMarks ? (
-            <div className="receipt-card">
-              <h3>Latest marks entry</h3>
-              <p>
-                {lastMarks.studentName} scored {lastMarks.score} in {lastMarks.examTitle}. Remarks:{' '}
-                {lastMarks.remarks || 'No remarks added.'}
-              </p>
-            </div>
-          ) : null}
+            {lastMarks ? (
+              <div className="receipt-card">
+                <h3>Latest marks entry</h3>
+                <p>
+                  {lastMarks.studentName}{' '}
+                  {lastMarks.examAttended
+                    ? `scored ${lastMarks.score ?? 'N/A'} out of ${lastMarks.fullMarks ?? 'N/A'}`
+                    : 'was marked absent'}{' '}
+                  in {lastMarks.examTitle}. Remarks: {lastMarks.remarks || 'No remarks added.'}
+                </p>
+              </div>
+            ) : null}
         </SectionCard>
       ) : null}
 
@@ -804,9 +853,9 @@ export default function TeacherPortal({ session }) {
               columns={[
                 { key: 'name', label: 'Name' },
                 { key: 'email', label: 'Email' },
-                { key: 'gradeLevel', label: 'Grade level' },
-                { key: 'className', label: 'Class' },
-                { key: 'section', label: 'Section' },
+                { key: 'className', label: 'Class', render: (student) => formatClassLabel(student) },
+                { key: 'category', label: 'Category', render: (student) => student.category || '—' },
+                { key: 'gender', label: 'Gender', render: (student) => student.gender || '—' },
               ]}
               rows={students}
               emptyMessage="No students are assigned to you yet."
@@ -826,9 +875,38 @@ export default function TeacherPortal({ session }) {
               <button type="submit" className="button button--primary">Fetch details</button>
             </form>
             {studentDetails ? (
-              <div className="detail-grid" style={{ marginTop: '1rem' }}>
-                <div><span className="detail-grid__label">Name</span><strong>{studentDetails.name || studentDetails.student?.name}</strong></div>
-                <div><span className="detail-grid__label">Email</span><strong>{studentDetails.email || studentDetails.student?.email}</strong></div>
+              <div className="stack-md" style={{ marginTop: '1rem' }}>
+                <div className="detail-grid">
+                  <div><span className="detail-grid__label">Name</span><strong>{studentDetails.student?.name}</strong></div>
+                  <div><span className="detail-grid__label">Email</span><strong>{studentDetails.student?.email}</strong></div>
+                  <div><span className="detail-grid__label">Class</span><strong>{formatClassLabel(studentDetails.student)}</strong></div>
+                  <div><span className="detail-grid__label">Admission date</span><strong>{formatDate(studentDetails.student?.admissionDate)}</strong></div>
+                  <div><span className="detail-grid__label">Category</span><strong>{studentDetails.student?.category || '—'}</strong></div>
+                  <div><span className="detail-grid__label">Gender</span><strong>{studentDetails.student?.gender || '—'}</strong></div>
+                  <div><span className="detail-grid__label">RTE beneficiary</span><strong>{studentDetails.student?.rteBeneficiary ? 'Yes' : 'No'}</strong></div>
+                  <div><span className="detail-grid__label">Subjects taught by you</span><strong>{joinList(studentDetails.subjectsTaughtByTeacher || [])}</strong></div>
+                </div>
+                <DataTable
+                  columns={[
+                    { key: 'attendanceDate', label: 'Attendance date', render: (entry) => formatDate(entry.attendanceDate) },
+                    { key: 'status', label: 'Status', render: (entry) => <StatusBadge value={entry.status} tone={entry.status === 'PRESENT' ? 'success' : 'warn'} /> },
+                    { key: 'teacherName', label: 'Marked by', render: (entry) => entry.teacherName || '—' },
+                  ]}
+                  rows={studentDetails.attendance || []}
+                  emptyMessage="No attendance records returned for this student."
+                />
+                <DataTable
+                  columns={[
+                    { key: 'examTitle', label: 'Exam' },
+                    { key: 'subject', label: 'Subject' },
+                    { key: 'examAttended', label: 'Attendance', render: (mark) => <StatusBadge value={mark.examAttended ? 'ATTENDED' : 'ABSENT'} tone={mark.examAttended ? 'success' : 'warn'} /> },
+                    { key: 'score', label: 'Score', render: (mark) => (mark.examAttended ? `${mark.score ?? '—'} / ${mark.fullMarks ?? '—'}` : 'Absent') },
+                    { key: 'grade', label: 'Grade', render: (mark) => mark.grade || '—' },
+                    { key: 'resultStatus', label: 'Result', render: (mark) => mark.resultStatus || '—' },
+                  ]}
+                  rows={studentDetails.marks || []}
+                  emptyMessage="No marks records returned for this student."
+                />
               </div>
             ) : null}
           </SectionCard>
@@ -848,12 +926,12 @@ export default function TeacherPortal({ session }) {
             <DataTable
               columns={[
                 { key: 'periodLabel', label: 'Period' },
-                { key: 'className', label: 'Class' },
-                { key: 'section', label: 'Section' },
+                { key: 'className', label: 'Class', render: (slot) => formatClassLabel(slot) },
                 { key: 'subjectName', label: 'Subject' },
-                { key: 'startTime', label: 'Start' },
-                { key: 'endTime', label: 'End' },
+                { key: 'startTime', label: 'Start', render: (slot) => formatTime(slot.startTime) },
+                { key: 'endTime', label: 'End', render: (slot) => formatTime(slot.endTime) },
                 { key: 'classroomNumber', label: 'Room' },
+                { key: 'dayOfWeek', label: 'Day', render: (slot) => formatEnum(slot.dayOfWeek) },
               ]}
               rows={schedule}
               emptyMessage="No schedule slots found for selected day."
@@ -884,6 +962,9 @@ export default function TeacherPortal({ session }) {
               <button type="submit" className="button button--primary" disabled={busyAction === 'leave'}>
                 {busyAction === 'leave' ? 'Submitting leave...' : 'Submit leave request'}
               </button>
+              <p className="empty-inline" style={{ margin: 0 }}>
+                Approved self-absence now triggers automatic substitution generation where the backend can find a match.
+              </p>
             </form>
           </SectionCard>
 

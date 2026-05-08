@@ -50,7 +50,7 @@ function aggregateMarks(marks) {
     if (Number.isNaN(date.getTime())) return;
 
     const score = Number(entry.score ?? entry.marks ?? entry.value);
-    const maxScore = Number(entry.maxScore || entry.totalScore || 100);
+    const maxScore = Number(entry.fullMarks || entry.maxScore || entry.totalScore || 100);
     if (!Number.isFinite(score)) return;
 
     const key = monthKey(date);
@@ -147,4 +147,3 @@ export default function GrowthChart({ marks, title = 'Academic growth', metric =
     </div>
   );
 }
-

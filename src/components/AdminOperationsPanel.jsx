@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { adminApi } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatClassLabel, formatDateTime, joinList } from '../lib/format';
 import DataTable from './DataTable';
 import { FormField, SelectField, TextAreaField } from './FormField';
 import SectionCard from './SectionCard';
@@ -24,7 +24,7 @@ const dayOptions = [
   { value: 'SUNDAY', label: 'Sunday' },
 ];
 
-export default function AdminOperationsPanel({ session, teachers, students, onDataChanged }) {
+export default function AdminOperationsPanel({ session, teachers, students, classes = [], onDataChanged }) {
   const [activeTab, setActiveTab] = useState('classes');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -36,6 +36,9 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
   const [scheduleForm, setScheduleForm] = useState({
     scheduleId: '',
     assignmentId: '',
+    teacherId: '',
+    classId: '',
+    subjectName: '',
     dayOfWeek: 'MONDAY',
     periodLabel: '',
     startTime: '09:00:00',
@@ -129,6 +132,43 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
       .filter((item) => Number.isFinite(item) && item > 0);
   }
 
+  function buildSchedulePayload() {
+    const payload = {
+      assignmentId: scheduleForm.assignmentId ? Number(scheduleForm.assignmentId) : null,
+      teacherId: scheduleForm.teacherId ? Number(scheduleForm.teacherId) : null,
+      classId: scheduleForm.classId ? Number(scheduleForm.classId) : null,
+      subjectName: scheduleForm.subjectName || null,
+      dayOfWeek: scheduleForm.dayOfWeek,
+      periodLabel: scheduleForm.periodLabel,
+      startTime: scheduleForm.startTime,
+      endTime: scheduleForm.endTime,
+      classroomNumber: scheduleForm.classroomNumber,
+      dutyDescription: scheduleForm.dutyDescription,
+    };
+
+    if (!payload.assignmentId && (!payload.teacherId || !payload.classId || !payload.subjectName)) {
+      throw new Error('Provide either an assignment ID, or a teacher, class, and subject name.');
+    }
+
+    return payload;
+  }
+
+  const teacherOptions = [
+    { value: '', label: 'Select teacher' },
+    ...teachers.map((teacher) => ({
+      value: String(teacher.id),
+      label: `${teacher.name} • ${joinList(teacher.subjects)}`,
+    })),
+  ];
+
+  const classOptions = [
+    { value: '', label: 'Select class' },
+    ...classes.map((schoolClass) => ({
+      value: String(schoolClass.id),
+      label: formatClassLabel(schoolClass),
+    })),
+  ];
+
   return (
     <div className="stack-lg">
       {error ? <div className="message-strip message-strip--error">{error}</div> : null}
@@ -168,7 +208,10 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
               onChange={updateForm(setClassForm)}
               options={[
                 { value: '', label: 'Select teacher' },
-                ...teachers.map((teacher) => ({ value: String(teacher.id), label: `${teacher.name} • ${teacher.subject || 'N/A'}` })),
+                ...teachers.map((teacher) => ({
+                  value: String(teacher.id),
+                  label: `${teacher.name} • ${joinList(teacher.subjects)}`,
+                })),
               ]}
             />
           </div>
@@ -212,12 +255,15 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
               name="teacherId"
               value={assignmentForm.teacherId}
               onChange={updateForm(setAssignmentForm)}
-              options={[
-                { value: '', label: 'Select teacher' },
-                ...teachers.map((teacher) => ({ value: String(teacher.id), label: teacher.name })),
-              ]}
+              options={teacherOptions}
             />
-            <FormField label="Class ID" name="classId" value={assignmentForm.classId} onChange={updateForm(setAssignmentForm)} />
+            <SelectField
+              label="Class"
+              name="classId"
+              value={assignmentForm.classId}
+              onChange={updateForm(setAssignmentForm)}
+              options={classOptions}
+            />
             <FormField label="Subject name" name="subjectName" value={assignmentForm.subjectName} onChange={updateForm(setAssignmentForm)} />
             <FormField label="Subject ID" name="subjectId" value={assignmentForm.subjectId} onChange={updateForm(setAssignmentForm)} />
           </div>
@@ -238,7 +284,23 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
           <div className="stack-md">
           <div className="form-grid">
             <FormField label="Schedule ID (update/delete)" name="scheduleId" value={scheduleForm.scheduleId} onChange={updateForm(setScheduleForm)} />
-            <FormField label="Assignment ID" name="assignmentId" value={scheduleForm.assignmentId} onChange={updateForm(setScheduleForm)} />
+            <FormField
+              label="Assignment ID"
+              name="assignmentId"
+              value={scheduleForm.assignmentId}
+              onChange={updateForm(setScheduleForm)}
+              help="Still supported. Leave blank if you prefer the teacher + class + subject flow."
+            />
+            <SelectField label="Teacher" name="teacherId" value={scheduleForm.teacherId} onChange={updateForm(setScheduleForm)} options={teacherOptions} />
+            <SelectField label="Class" name="classId" value={scheduleForm.classId} onChange={updateForm(setScheduleForm)} options={classOptions} />
+            <FormField
+              label="Subject name"
+              name="subjectName"
+              value={scheduleForm.subjectName}
+              onChange={updateForm(setScheduleForm)}
+              placeholder="Mathematics"
+              help="When assignment ID is omitted, the backend will create or reuse the teacher-class-subject assignment automatically."
+            />
             <SelectField label="Day" name="dayOfWeek" value={scheduleForm.dayOfWeek} onChange={updateForm(setScheduleForm)} options={dayOptions} />
             <FormField label="Period" name="periodLabel" value={scheduleForm.periodLabel} onChange={updateForm(setScheduleForm)} />
             <FormField label="Start time" name="startTime" value={scheduleForm.startTime} onChange={updateForm(setScheduleForm)} />
@@ -247,8 +309,8 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
             <FormField label="Duty description" name="dutyDescription" value={scheduleForm.dutyDescription} onChange={updateForm(setScheduleForm)} />
           </div>
           <div className="inline-actions">
-            <button type="button" className="button button--primary" onClick={() => run('Create teacher schedule', 'Create teacher schedule', () => adminApi.createTeacherSchedule(session.token, { ...scheduleForm, assignmentId: Number(scheduleForm.assignmentId) }))}>Create schedule</button>
-            <button type="button" className="button button--soft" onClick={() => run('Update teacher schedule', 'Update teacher schedule', () => adminApi.updateTeacherSchedule(session.token, Number(scheduleForm.scheduleId), { ...scheduleForm, assignmentId: Number(scheduleForm.assignmentId) }))}>Update schedule</button>
+            <button type="button" className="button button--primary" onClick={() => run('Create teacher schedule', 'Create teacher schedule', () => adminApi.createTeacherSchedule(session.token, buildSchedulePayload()))}>Create schedule</button>
+            <button type="button" className="button button--soft" onClick={() => run('Update teacher schedule', 'Update teacher schedule', () => adminApi.updateTeacherSchedule(session.token, Number(scheduleForm.scheduleId), buildSchedulePayload()))}>Update schedule</button>
             <button type="button" className="button button--soft" onClick={() => run('Delete teacher schedule', 'Delete teacher schedule', () => adminApi.deleteTeacherSchedule(session.token, Number(scheduleForm.scheduleId)))}>Delete schedule</button>
           </div>
 
@@ -257,7 +319,7 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
               type="button"
               className="button button--ghost"
               onClick={() =>
-                setRawScheduleBulk('{\n  "schedules": [\n    {\n      "assignmentId": 1,\n      "dayOfWeek": "MONDAY",\n      "periodLabel": "Period 2",\n      "startTime": "10:00:00",\n      "endTime": "10:45:00",\n      "classroomNumber": "R-201",\n      "dutyDescription": "Algebra"\n    }\n  ]\n}')
+                setRawScheduleBulk('{\n  "schedules": [\n    {\n      "teacherId": 1,\n      "classId": 1,\n      "subjectName": "Mathematics",\n      "dayOfWeek": "MONDAY",\n      "periodLabel": "P2",\n      "startTime": "10:00:00",\n      "endTime": "10:45:00",\n      "classroomNumber": "R-201",\n      "dutyDescription": "Algebra practice"\n    }\n  ]\n}')
               }
             >
               Use bulk schedule preset
@@ -356,7 +418,10 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
               onChange={updateForm(setFeeForm)}
               options={[
                 { value: '', label: 'Select student' },
-                ...students.map((student) => ({ value: String(student.id), label: `${student.name} • ${student.gradeLevel || '-'}` })),
+                ...students.map((student) => ({
+                  value: String(student.id),
+                  label: `${student.name} • ${formatClassLabel(student)}`,
+                })),
               ]}
             />
             <FormField label="Fee title" name="title" value={feeForm.title} onChange={updateForm(setFeeForm)} />
@@ -459,5 +524,4 @@ export default function AdminOperationsPanel({ session, teachers, students, onDa
     </div>
   );
 }
-
 

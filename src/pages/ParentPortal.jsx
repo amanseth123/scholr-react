@@ -6,7 +6,7 @@ import SectionCard from '../components/SectionCard';
 import { FormField, SelectField } from '../components/FormField';
 import StatusBadge from '../components/StatusBadge';
 import { parentApi } from '../lib/api';
-import { formatDate, formatDateTime } from '../lib/format';
+import { formatClassLabel, formatDate, formatDateTime, formatTime, joinList } from '../lib/format';
 
 const sections = [
   { id: 'overview', label: 'Overview' },
@@ -289,7 +289,9 @@ export default function ParentPortal({ session }) {
           {children.length ? (
             children.map((child, index) => {
               const student = child?.student || {};
-              const teachersList = Array.isArray(child?.teachers) ? child.teachers : [];
+              const schoolClass = child?.schoolClass || student;
+              const classTeacher = child?.classTeacher || null;
+              const teachersList = Array.isArray(child?.subjectTeachers) ? child.subjectTeachers : [];
               const attendanceList = Array.isArray(child?.attendance) ? child.attendance : [];
               const examsList = Array.isArray(child?.exams) ? child.exams : [];
               const marksList = Array.isArray(child?.marks) ? child.marks : [];
@@ -298,14 +300,33 @@ export default function ParentPortal({ session }) {
                 <SectionCard
                   key={key}
                   title={student.name || 'Unnamed student'}
-                  description={`${student.gradeLevel || 'Grade not set'} • ${student.email || 'No email'}`}
+                  description={`${formatClassLabel(schoolClass)} • ${student.email || 'No email'}`}
                 >
                   <div className="stack-md">
+                    <div className="detail-grid">
+                      <div>
+                        <span className="detail-grid__label">Class teacher</span>
+                        <strong>{classTeacher?.name || 'Not assigned yet'}</strong>
+                      </div>
+                      <div>
+                        <span className="detail-grid__label">Subjects</span>
+                        <strong>{joinList(classTeacher?.subjects || [])}</strong>
+                      </div>
+                      <div>
+                        <span className="detail-grid__label">Admission date</span>
+                        <strong>{formatDate(student.admissionDate)}</strong>
+                      </div>
+                      <div>
+                        <span className="detail-grid__label">Category</span>
+                        <strong>{student.category || '—'}</strong>
+                      </div>
+                    </div>
+
                     <div className="chip-row">
                       {teachersList.length ? (
                         teachersList.map((teacher, teacherIndex) => (
                           <span className="chip" key={teacher?.id ?? `teacher-${teacherIndex}`}>
-                            {teacher?.name || 'Unnamed'} • {teacher?.subject || 'Subject N/A'}
+                            {teacher?.name || 'Unnamed'} • {joinList(teacher?.subjects || [])}
                           </span>
                         ))
                       ) : (
@@ -328,6 +349,8 @@ export default function ParentPortal({ session }) {
                           { key: 'title', label: 'Exam' },
                           { key: 'subject', label: 'Subject' },
                           { key: 'examDate', label: 'Exam date', render: (exam) => formatDate(exam.examDate) },
+                          { key: 'startTime', label: 'Start', render: (exam) => formatTime(exam.startTime) },
+                          { key: 'examRoom', label: 'Room', render: (exam) => exam.examRoom || '—' },
                         ]}
                         rows={examsList}
                         emptyMessage="No exams found."
@@ -337,8 +360,12 @@ export default function ParentPortal({ session }) {
                     <DataTable
                       columns={[
                         { key: 'examTitle', label: 'Exam' },
+                        { key: 'subject', label: 'Subject' },
                         { key: 'teacherName', label: 'Teacher' },
-                        { key: 'score', label: 'Score' },
+                        { key: 'examAttended', label: 'Attendance', render: (mark) => <StatusBadge value={mark.examAttended ? 'ATTENDED' : 'ABSENT'} tone={mark.examAttended ? 'success' : 'warn'} /> },
+                        { key: 'score', label: 'Score', render: (mark) => (mark.examAttended ? `${mark.score ?? '—'} / ${mark.fullMarks ?? '—'}` : 'Absent') },
+                        { key: 'grade', label: 'Grade', render: (mark) => mark.grade || '—' },
+                        { key: 'resultStatus', label: 'Result', render: (mark) => mark.resultStatus || '—' },
                         { key: 'remarks', label: 'Remarks' },
                       ]}
                       rows={marksList}
@@ -431,7 +458,7 @@ export default function ParentPortal({ session }) {
                   { value: '', label: 'Select child' },
                   ...children.map((item, idx) => ({
                     value: String(item?.student?.id ?? `child-${idx}`),
-                    label: `${item?.student?.name || 'Unnamed'} • ${item?.student?.gradeLevel || 'N/A'}`,
+                    label: `${item?.student?.name || 'Unnamed'} • ${formatClassLabel(item?.schoolClass || item?.student)}`,
                   })),
                 ]}
               />
@@ -462,7 +489,7 @@ export default function ParentPortal({ session }) {
                   { value: '', label: 'Select child' },
                   ...children.map((item, idx) => ({
                     value: String(item?.student?.id ?? `child-${idx}`),
-                    label: `${item?.student?.name || 'Unnamed'} • ${item?.student?.gradeLevel || 'N/A'}`,
+                    label: `${item?.student?.name || 'Unnamed'} • ${formatClassLabel(item?.schoolClass || item?.student)}`,
                   })),
                 ]}
               />
@@ -472,12 +499,26 @@ export default function ParentPortal({ session }) {
             </div>
 
             {childProgress ? (
-              <div className="detail-grid" style={{ marginTop: '1rem' }}>
-                <div><span className="detail-grid__label">Overall percentage</span><strong>{childProgress.overallPercentage ?? childProgress.percentage ?? 'Not available'}</strong></div>
-                <div><span className="detail-grid__label">Attendance rate</span><strong>{childProgress.attendanceRate ?? 'Not available'}</strong></div>
-                <div><span className="detail-grid__label">Academic year</span><strong>{childProgress.academicYear ?? childProgress.year ?? 'Not available'}</strong></div>
-                <div><span className="detail-grid__label">Remarks</span><strong>{childProgress.remarks || 'No remarks'}</strong></div>
-              </div>
+              <>
+                <div className="detail-grid" style={{ marginTop: '1rem' }}>
+                  <div><span className="detail-grid__label">Student</span><strong>{childProgress.student?.name || 'Not available'}</strong></div>
+                  <div><span className="detail-grid__label">Class</span><strong>{formatClassLabel(childProgress.student)}</strong></div>
+                  <div><span className="detail-grid__label">Latest year</span><strong>{childProgress.yearlyProgress?.[0]?.year || 'Not available'}</strong></div>
+                  <div><span className="detail-grid__label">Latest trend</span><strong>{childProgress.yearlyProgress?.[0]?.trend || 'Not available'}</strong></div>
+                </div>
+                <DataTable
+                  columns={[
+                    { key: 'year', label: 'Year' },
+                    { key: 'className', label: 'Class', render: (row) => formatClassLabel(row) },
+                    { key: 'averageScorePercentage', label: 'Average %', render: (row) => row.averageScorePercentage ?? '—' },
+                    { key: 'averageGrade', label: 'Average grade', render: (row) => row.averageGrade || '—' },
+                    { key: 'attendancePercentage', label: 'Attendance %', render: (row) => row.attendancePercentage ?? '—' },
+                    { key: 'trend', label: 'Trend', render: (row) => row.trend || '—' },
+                  ]}
+                  rows={childProgress.yearlyProgress || []}
+                  emptyMessage="No yearly progress data found for this child."
+                />
+              </>
             ) : null}
 
             <div style={{ marginTop: '1rem' }}>

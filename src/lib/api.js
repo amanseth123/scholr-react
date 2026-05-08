@@ -67,7 +67,12 @@ export const onboardingApi = {
         body: {
           name: form.name,
           email: form.email,
-          subject: form.subject,
+          phoneNumber: form.phoneNumber,
+          subjects: form.subjects
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean),
+          maxClassLevel: form.maxClassLevel ? Number(form.maxClassLevel) : null,
           username: form.username,
           password: form.password,
         },
@@ -77,7 +82,11 @@ export const onboardingApi = {
         body: {
           name: form.name,
           email: form.email,
-          gradeLevel: form.gradeLevel,
+          admissionDate: form.admissionDate,
+          classId: Number(form.classId),
+          category: form.category,
+          gender: form.gender,
+          rteBeneficiary: Boolean(form.rteBeneficiary),
           username: form.username,
           password: form.password,
         },
@@ -133,6 +142,11 @@ export const adminApi = {
     }),
 
   getTeachers: (token) => request('/admin/teachers', { token }),
+  searchTeachers: (token, query) =>
+    request('/admin/teachers/search', {
+      token,
+      query,
+    }),
   createTeacher: (token, body) =>
     request('/admin/teachers', {
       method: 'POST',
@@ -172,6 +186,7 @@ export const adminApi = {
     }),
 
   getStudents: (token) => request('/admin/students', { token }),
+  getStudentDetails: (token, studentId) => request(`/admin/students/${studentId}/details`, { token }),
   createStudent: (token, body) =>
     request('/admin/students', {
       method: 'POST',
@@ -198,6 +213,14 @@ export const adminApi = {
       body,
     }),
   getExams: (token) => request('/admin/exams', { token }),
+  getExamDetails: (token, examId) => request(`/admin/exams/${examId}`, { token }),
+  getExamAttendanceSummary: (token, examId) => request(`/admin/exams/${examId}/attendance`, { token }),
+  submitMarksRegister: (token, examId, body) =>
+    request(`/admin/exams/${examId}/marks-register`, {
+      method: 'POST',
+      token,
+      body,
+    }),
   createExam: (token, body) =>
     request('/admin/exams', {
       method: 'POST',
@@ -243,13 +266,6 @@ export const adminApi = {
       method: 'DELETE',
       token,
     }),
-  autoReconcileTeacherAssignments: (token, body = { dryRun: false }) =>
-    request('/admin/teacher-assignments/auto-reconcile', {
-      method: 'POST',
-      token,
-      body,
-    }),
-
   getTeacherSubstitutions: (token) => request('/admin/teacher-substitutions', { token }),
   overrideTeacherSubstitution: (token, substitutionId, body) =>
     request(`/admin/teacher-substitutions/${substitutionId}`, {
@@ -524,6 +540,5 @@ export const parentApi = {
 export function apiConsoleRequest() {
   throw new Error('API Console has been removed.');
 }
-
 
 

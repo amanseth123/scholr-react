@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { demoCredentials } from '../data/demoCredentials';
 import { onboardingApi } from '../lib/api';
 import { formatEnum } from '../lib/format';
-import { FormField, SelectField } from './FormField';
+import { CheckboxField, FormField, SelectField } from './FormField';
 
 const defaultLoginForm = {
   username: '',
@@ -15,11 +15,16 @@ const defaultSignupForm = {
   role: 'TEACHER',
   name: '',
   email: '',
+  phoneNumber: '',
+  subjects: '',
+  maxClassLevel: '',
+  admissionDate: '',
+  classId: '',
+  category: '',
+  gender: '',
+  rteBeneficiary: false,
   username: '',
   password: '',
-  subject: '',
-  gradeLevel: '',
-  phoneNumber: '',
 };
 
 export default function AuthScreen({ onLogin }) {
@@ -32,10 +37,10 @@ export default function AuthScreen({ onLogin }) {
 
   function updateForm(setter) {
     return (event) => {
-      const { name, value } = event.target;
+      const { name, value, type, checked } = event.target;
       setter((current) => ({
         ...current,
-        [name]: value,
+        [name]: type === 'checkbox' ? checked : value,
       }));
     };
   }
@@ -202,7 +207,7 @@ export default function AuthScreen({ onLogin }) {
             <p>
               {activeTab === 'login'
                 ? 'Use your school account to enter the workspace created for your role.'
-                : 'The current backend exposes login publicly, while new teacher, student, and parent accounts are provisioned through admin APIs.'}
+                : 'The current backend exposes login publicly, while new accounts are provisioned through admin APIs with the extra teacher and student metadata the system now requires.'}
             </p>
           </div>
 
@@ -305,25 +310,76 @@ export default function AuthScreen({ onLogin }) {
                 />
 
                 {signupForm.role === 'TEACHER' ? (
-                  <FormField
-                    label="Subject"
-                    name="subject"
-                    value={signupForm.subject}
-                    onChange={updateForm(setSignupForm)}
-                    placeholder="Mathematics"
-                    required
-                  />
+                  <>
+                    <FormField
+                      label="Phone number"
+                      name="phoneNumber"
+                      value={signupForm.phoneNumber}
+                      onChange={updateForm(setSignupForm)}
+                      placeholder="9000000001"
+                      required
+                    />
+                    <FormField
+                      label="Subjects"
+                      name="subjects"
+                      value={signupForm.subjects}
+                      onChange={updateForm(setSignupForm)}
+                      placeholder="Mathematics, Science"
+                      required
+                      help="Use comma-separated subject names."
+                    />
+                    <FormField
+                      label="Max class level"
+                      name="maxClassLevel"
+                      type="number"
+                      value={signupForm.maxClassLevel}
+                      onChange={updateForm(setSignupForm)}
+                      placeholder="10"
+                    />
+                  </>
                 ) : null}
 
                 {signupForm.role === 'STUDENT' ? (
-                  <FormField
-                    label="Grade level"
-                    name="gradeLevel"
-                    value={signupForm.gradeLevel}
-                    onChange={updateForm(setSignupForm)}
-                    placeholder="Grade 10"
-                    required
-                  />
+                  <>
+                    <FormField
+                      label="Admission date"
+                      name="admissionDate"
+                      type="date"
+                      value={signupForm.admissionDate}
+                      onChange={updateForm(setSignupForm)}
+                      required
+                    />
+                    <FormField
+                      label="Class ID"
+                      name="classId"
+                      type="number"
+                      value={signupForm.classId}
+                      onChange={updateForm(setSignupForm)}
+                      placeholder="Use the admin class ID"
+                      required
+                    />
+                    <FormField
+                      label="Category"
+                      name="category"
+                      value={signupForm.category}
+                      onChange={updateForm(setSignupForm)}
+                      placeholder="General / OBC / SC / ST"
+                    />
+                    <FormField
+                      label="Gender"
+                      name="gender"
+                      value={signupForm.gender}
+                      onChange={updateForm(setSignupForm)}
+                      placeholder="Male / Female / Other"
+                    />
+                    <CheckboxField
+                      label="RTE beneficiary"
+                      name="rteBeneficiary"
+                      checked={signupForm.rteBeneficiary}
+                      onChange={updateForm(setSignupForm)}
+                      help="Switch this on only if the student is under RTE."
+                    />
+                  </>
                 ) : null}
 
                 {signupForm.role === 'PARENT' ? (

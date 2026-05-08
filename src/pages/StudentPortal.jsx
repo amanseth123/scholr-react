@@ -5,7 +5,7 @@ import MetricCard from '../components/MetricCard';
 import SectionCard from '../components/SectionCard';
 import StatusBadge from '../components/StatusBadge';
 import { studentApi } from '../lib/api';
-import { formatDate, formatDateTime, percentage } from '../lib/format';
+import { formatClassLabel, formatDate, formatDateTime, formatEnum, formatTime, joinList, percentage } from '../lib/format';
 
 const sections = [
   { id: 'overview', label: 'Overview' },
@@ -108,9 +108,18 @@ export default function StudentPortal({ session }) {
         setProgress(progressResponse);
         setNotifications(Array.isArray(notificationsResponse) ? notificationsResponse : []);
         setDownloads(Array.isArray(downloadsResponse) ? downloadsResponse : []);
-        setTimetableToday(Array.isArray(todayTimetableResponse) ? todayTimetableResponse : []);
-        setTimetableWeek(Array.isArray(weekTimetableResponse) ? weekTimetableResponse : []);
-        setUpcomingClass(upcomingClassResponse || null);
+        setTimetableToday(Array.isArray(todayTimetableResponse?.classes) ? todayTimetableResponse.classes : []);
+        setTimetableWeek(
+          Array.isArray(weekTimetableResponse?.days)
+            ? weekTimetableResponse.days.flatMap((day) =>
+                (day.classes || []).map((slot) => ({
+                  ...slot,
+                  dayOfWeek: day.dayOfWeek || slot.dayOfWeek,
+                })),
+              )
+            : [],
+        );
+        setUpcomingClass(upcomingClassResponse?.upcomingClass || null);
       } catch (loadError) {
         if (active) {
           setError(loadError.message);
@@ -136,6 +145,8 @@ export default function StudentPortal({ session }) {
   const presentCount = attendance.filter((entry) => entry.status === 'PRESENT').length;
   const attendanceRate = percentage(presentCount, attendance.length);
   const unreadCount = notifications.filter((notification) => !notification.readFlag).length;
+  const yearlyProgress = Array.isArray(progress?.yearlyProgress) ? progress.yearlyProgress : [];
+  const latestProgress = [...yearlyProgress].sort((left, right) => Number(right.year || 0) - Number(left.year || 0))[0];
 
   async function handleMarkRead(notificationId) {
     setError('');
@@ -224,8 +235,12 @@ export default function StudentPortal({ session }) {
                 <strong>{dashboard?.profile?.student?.name}</strong>
               </div>
               <div>
-                <span className="detail-grid__label">Grade level</span>
-                <strong>{dashboard?.profile?.student?.gradeLevel}</strong>
+                <span className="detail-grid__label">Class</span>
+                <strong>{formatClassLabel(dashboard?.profile?.schoolClass || dashboard?.profile?.student)}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Class teacher</span>
+                <strong>{dashboard?.profile?.classTeacher?.name || 'Not assigned yet'}</strong>
               </div>
               <div>
                 <span className="detail-grid__label">Attendance records</span>
@@ -234,6 +249,10 @@ export default function StudentPortal({ session }) {
               <div>
                 <span className="detail-grid__label">Marks published</span>
                 <strong>{dashboard?.marks?.length || 0}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Latest yearly trend</span>
+                <strong>{latestProgress?.trend || 'Not available'}</strong>
               </div>
             </div>
           </SectionCard>
@@ -309,12 +328,35 @@ export default function StudentPortal({ session }) {
                 <strong>{profile?.student?.email}</strong>
               </div>
               <div>
-                <span className="detail-grid__label">Grade level</span>
-                <strong>{profile?.student?.gradeLevel}</strong>
+                <span className="detail-grid__label">Class</span>
+                <strong>{formatClassLabel(profile?.schoolClass || profile?.student)}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Admission date</span>
+                <strong>{formatDate(profile?.student?.admissionDate)}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Category</span>
+                <strong>{profile?.student?.category || '—'}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Gender</span>
+                <strong>{profile?.student?.gender || '—'}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">RTE beneficiary</span>
+                <strong>{profile?.student?.rteBeneficiary ? 'Yes' : 'No'}</strong>
+              </div>
+              <div>
+                <span className="detail-grid__label">Class teacher</span>
+                <strong>{profile?.classTeacher?.name || 'Not assigned yet'}</strong>
               </div>
               <div>
                 <span className="detail-grid__label">Teachers</span>
-                <strong>{profile?.teachers?.map((teacher) => `${teacher.name} (${teacher.subject})`).join(', ') || 'Not assigned yet'}</strong>
+                <strong>
+                  {profile?.teachers?.map((teacher) => `${teacher.name} (${joinList(teacher.subjects || [])})`).join(', ') ||
+                    'Not assigned yet'}
+                </strong>
               </div>
             </div>
           </div>
@@ -349,11 +391,11 @@ export default function StudentPortal({ session }) {
               <div className="detail-grid">
                 <div>
                   <span className="detail-grid__label">Subject</span>
-                  <strong>{upcomingClass.subjectName || upcomingClass.subject || '—'}</strong>
+                  <strong>{upcomingClass.subjectName || '—'}</strong>
                 </div>
                 <div>
                   <span className="detail-grid__label">Day</span>
-                  <strong>{upcomingClass.dayOfWeek || '—'}</strong>
+                  <strong>{formatEnum(upcomingClass.dayOfWeek)}</strong>
                 </div>
                 <div>
                   <span className="detail-grid__label">Period</span>
@@ -361,11 +403,11 @@ export default function StudentPortal({ session }) {
                 </div>
                 <div>
                   <span className="detail-grid__label">Starts</span>
-                  <strong>{upcomingClass.startTime || '—'}</strong>
+                  <strong>{formatTime(upcomingClass.startTime)}</strong>
                 </div>
                 <div>
                   <span className="detail-grid__label">Ends</span>
-                  <strong>{upcomingClass.endTime || '—'}</strong>
+                  <strong>{formatTime(upcomingClass.endTime)}</strong>
                 </div>
                 <div>
                   <span className="detail-grid__label">Classroom</span>
@@ -388,11 +430,12 @@ export default function StudentPortal({ session }) {
             <DataTable
               columns={[
                 { key: 'periodLabel', label: 'Period' },
-                { key: 'subjectName', label: 'Subject', render: (row) => row.subjectName || row.subject || '—' },
+                { key: 'subjectName', label: 'Subject', render: (row) => row.subjectName || '—' },
                 { key: 'teacherName', label: 'Teacher' },
-                { key: 'startTime', label: 'Start' },
-                { key: 'endTime', label: 'End' },
+                { key: 'startTime', label: 'Start', render: (row) => formatTime(row.startTime) },
+                { key: 'endTime', label: 'End', render: (row) => formatTime(row.endTime) },
                 { key: 'classroomNumber', label: 'Room' },
+                { key: 'ongoing', label: 'Live', render: (row) => <StatusBadge value={row.ongoing ? 'ONGOING' : 'UPCOMING'} tone={row.ongoing ? 'success' : 'info'} /> },
               ]}
               rows={timetableToday}
               emptyMessage="No classes scheduled today."
@@ -405,12 +448,12 @@ export default function StudentPortal({ session }) {
           >
             <DataTable
               columns={[
-                { key: 'dayOfWeek', label: 'Day' },
+                { key: 'dayOfWeek', label: 'Day', render: (row) => formatEnum(row.dayOfWeek) },
                 { key: 'periodLabel', label: 'Period' },
-                { key: 'subjectName', label: 'Subject', render: (row) => row.subjectName || row.subject || '—' },
+                { key: 'subjectName', label: 'Subject', render: (row) => row.subjectName || '—' },
                 { key: 'teacherName', label: 'Teacher' },
-                { key: 'startTime', label: 'Start' },
-                { key: 'endTime', label: 'End' },
+                { key: 'startTime', label: 'Start', render: (row) => formatTime(row.startTime) },
+                { key: 'endTime', label: 'End', render: (row) => formatTime(row.endTime) },
                 { key: 'classroomNumber', label: 'Room' },
               ]}
               rows={timetableWeek}
@@ -427,7 +470,11 @@ export default function StudentPortal({ session }) {
               { key: 'title', label: 'Title' },
               { key: 'subject', label: 'Subject' },
               { key: 'examDate', label: 'Exam date', render: (exam) => formatDate(exam.examDate) },
-              { key: 'maxScore', label: 'Max score' },
+              { key: 'startTime', label: 'Start', render: (exam) => formatTime(exam.startTime) },
+              { key: 'endTime', label: 'End', render: (exam) => formatTime(exam.endTime) },
+              { key: 'examRoom', label: 'Room', render: (exam) => exam.examRoom || '—' },
+              { key: 'fullMarks', label: 'Full marks', render: (exam) => exam.fullMarks ?? '—' },
+              { key: 'passingMarks', label: 'Passing marks', render: (exam) => exam.passingMarks ?? '—' },
             ]}
             rows={exams}
             emptyMessage="No exams scheduled right now."
@@ -440,8 +487,17 @@ export default function StudentPortal({ session }) {
           <DataTable
             columns={[
               { key: 'examTitle', label: 'Exam' },
+              { key: 'subject', label: 'Subject' },
               { key: 'teacherName', label: 'Teacher' },
-              { key: 'score', label: 'Score' },
+              { key: 'examAttended', label: 'Attendance', render: (mark) => <StatusBadge value={mark.examAttended ? 'ATTENDED' : 'ABSENT'} tone={mark.examAttended ? 'success' : 'warn'} /> },
+              {
+                key: 'score',
+                label: 'Score',
+                render: (mark) =>
+                  mark.examAttended ? `${mark.score ?? '—'} / ${mark.fullMarks ?? '—'}` : 'Absent',
+              },
+              { key: 'grade', label: 'Grade', render: (mark) => mark.grade || '—' },
+              { key: 'resultStatus', label: 'Result', render: (mark) => mark.resultStatus || '—' },
               { key: 'remarks', label: 'Remarks' },
               { key: 'examDate', label: 'Exam date', render: (mark) => formatDate(mark.examDate) },
             ]}
@@ -457,25 +513,44 @@ export default function StudentPortal({ session }) {
             {progress ? (
               <div className="detail-grid">
                 <div>
-                  <span className="detail-grid__label">Academic year</span>
-                  <strong>{progress.academicYear || progress.year || 'Not available'}</strong>
+                  <span className="detail-grid__label">Latest academic year</span>
+                  <strong>{latestProgress?.year || 'Not available'}</strong>
                 </div>
                 <div>
-                  <span className="detail-grid__label">Overall percentage</span>
-                  <strong>{progress.overallPercentage ?? progress.percentage ?? 'Not available'}</strong>
+                  <span className="detail-grid__label">Average percentage</span>
+                  <strong>{latestProgress?.averageScorePercentage ?? 'Not available'}</strong>
                 </div>
                 <div>
                   <span className="detail-grid__label">Attendance rate</span>
-                  <strong>{progress.attendanceRate ?? `${attendanceRate}%`}</strong>
+                  <strong>{latestProgress?.attendancePercentage ?? `${attendanceRate}%`}</strong>
                 </div>
                 <div>
-                  <span className="detail-grid__label">Teacher remarks</span>
-                  <strong>{progress.remarks || 'No remarks yet'}</strong>
+                  <span className="detail-grid__label">Trend</span>
+                  <strong>{latestProgress?.trend || 'No trend yet'}</strong>
+                </div>
+                <div>
+                  <span className="detail-grid__label">Average grade</span>
+                  <strong>{latestProgress?.averageGrade || 'Not available'}</strong>
                 </div>
               </div>
             ) : (
               <div className="empty-state">No progress report data available yet.</div>
             )}
+          </SectionCard>
+
+          <SectionCard title="Year-wise progress" description="Maps to the yearlyProgress payload from GET /api/student/me/progress.">
+            <DataTable
+              columns={[
+                { key: 'year', label: 'Year' },
+                { key: 'className', label: 'Class', render: (row) => formatClassLabel(row) },
+                { key: 'averageScorePercentage', label: 'Average %', render: (row) => row.averageScorePercentage ?? '—' },
+                { key: 'averageGrade', label: 'Average grade', render: (row) => row.averageGrade || '—' },
+                { key: 'attendancePercentage', label: 'Attendance %', render: (row) => row.attendancePercentage ?? '—' },
+                { key: 'trend', label: 'Trend', render: (row) => row.trend || '—' },
+              ]}
+              rows={yearlyProgress}
+              emptyMessage="No yearly progress data available yet."
+            />
           </SectionCard>
 
           <SectionCard

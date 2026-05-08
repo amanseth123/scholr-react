@@ -100,3 +100,15 @@ export function SelectField({ label, name, value, onChange, options, required = 
     </label>
   );
 }
+
+export function CheckboxField({ label, name, checked, onChange, help }) {
+  return (
+    <label className="checkbox-field">
+      <span className="checkbox-field__control">
+        <input type="checkbox" name={name} checked={checked} onChange={onChange} />
+        <span>{label}</span>
+      </span>
+      {help ? <span className="field__help">{help}</span> : null}
+    </label>
+  );
+}
